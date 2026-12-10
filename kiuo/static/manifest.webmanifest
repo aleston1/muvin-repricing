@@ -1,0 +1,12 @@
+{
+  "name": "Kiuo",
+  "short_name": "Kiuo",
+  "start_url": "/rider",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f4f5f7",
+  "theme_color": "#0f9d7a",
+  "icons": [
+    {"src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}
+  ]
+}

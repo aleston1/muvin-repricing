@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f9d7a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icon.svg">
+<title>Kiuo</title>
+<link rel="stylesheet" href="/static/leaflet/leaflet.css">
+<script src="/static/leaflet/leaflet.js"></script>
+<style>
+:root{--acc:#0f9d7a;--acc2:#e6f6f1;--ink:#111827;--mut:#6b7280;--line:#e5e7eb;--red:#d93025;--amb:#d98a00;--bg:#f4f5f7}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink);padding-bottom:env(safe-area-inset-bottom)}
+.hide{display:none!important}
+.wrap{max-width:520px;margin:0 auto;padding:16px}
+.top{display:flex;align-items:center;justify-content:space-between;padding:4px 2px 12px}
+.logo{font-weight:800;font-size:22px;letter-spacing:1px;color:var(--acc)}
+.card{background:#fff;border-radius:18px;padding:16px;margin-bottom:12px;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.hero{display:flex;align-items:center;gap:18px}
+.ring{--p:0;width:128px;height:128px;border-radius:50%;flex:none;display:grid;place-items:center;
+  background:conic-gradient(var(--c,var(--acc)) calc(var(--p)*1%), #e9edf1 0)}
+.ring>div{width:104px;height:104px;border-radius:50%;background:#fff;display:grid;place-items:center;text-align:center}
+.ring b{font-size:34px;display:block;line-height:1}.ring small{color:var(--mut);font-size:12px}
+.big{font-size:28px;font-weight:700}.mut{color:var(--mut);font-size:14px}
+.pill{display:inline-block;padding:3px 10px;border-radius:99px;font-size:13px;font-weight:600;background:#eef2f7;margin:4px 4px 0 0}
+.ok{background:var(--acc2);color:var(--acc)}.bad{background:#fde8e7;color:var(--red)}.warn{background:#fff4e0;color:var(--amb)}
+.alert{background:#fde8e7;color:var(--red);border-radius:14px;padding:12px 14px;margin-bottom:12px;font-weight:600}
+.lowbat{background:#fff4e0;color:#8a5a00;border-radius:14px;padding:12px 14px;margin-bottom:12px;font-weight:600}
+#map{height:240px;border-radius:14px}
+.cab{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}.cab:last-child{border:0}
+.cab .n{flex:1}.cab .q{font-size:22px;font-weight:800;color:var(--acc);text-align:center;min-width:44px}.cab .q small{display:block;font-size:11px;font-weight:600;color:var(--mut)}
+a.go{background:var(--acc);color:#fff;text-decoration:none;padding:9px 14px;border-radius:12px;font-weight:700;font-size:14px}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button.b{border:0;background:var(--acc2);color:var(--acc);font:inherit;font-weight:700;padding:14px;border-radius:14px}
+button.b:active{transform:scale(.98)}button.main{background:var(--acc);color:#fff;width:100%;padding:15px;border:0;border-radius:14px;font:inherit;font-weight:700}
+input{width:100%;font:inherit;font-size:18px;padding:14px;border:1px solid var(--line);border-radius:14px;margin:6px 0 10px}
+h3{margin:0 0 8px;font-size:16px}
+.sw{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}.sw:last-child{border:0}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111827;color:#fff;padding:12px 18px;border-radius:12px;z-index:3000;max-width:90%}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><span class="logo">KIUO</span><a href="#" id="out" class="mut hide" onclick="logout()">Salir</a></div>
+
+  <div id="login" class="card hide">
+    <h2 style="margin-top:0">Hola 👋</h2>
+    <p class="mut">Entrá con tu celular y el PIN que te pasamos.</p>
+    <input id="phone" inputmode="tel" placeholder="Celular (ej. 1155551234)" autocomplete="tel">
+    <input id="pin" inputmode="numeric" maxlength="6" placeholder="PIN de 6 números" type="password" autocomplete="one-time-code">
+    <button class="main" onclick="login()">Entrar</button>
+    <p id="lerr" style="color:var(--red)"></p>
+  </div>
+
+  <div id="home" class="hide">
+    <div id="hi" class="mut" style="margin:0 2px 10px"></div>
+    <div id="alerts"></div>
+    <div id="nomoto" class="card hide"><h3>Todavía no tenés una moto asignada</h3><p class="mut">Hablá con el equipo de Kiuo.</p></div>
+    <div id="moto" class="card hide">
+      <div class="hero">
+        <div class="ring" id="ring"><div><span><b id="soc">—</b><small>batería</small></span></div></div>
+        <div>
+          <div class="big" id="range">— km</div><div class="mut">de autonomía estimada</div>
+          <div id="pills" style="margin-top:6px"></div>
+        </div>
+      </div>
+      <div class="mut" id="seen" style="margin-top:10px;font-size:13px"></div>
+    </div>
+    <div id="cmds" class="card hide"><h3>Mi moto</h3><div class="btns" id="cmdbtns"></div></div>
+    <div class="card"><h3>Mapa</h3><div id="map"></div></div>
+    <div class="card"><h3>Estaciones de cambio de batería</h3><div id="cabs"></div></div>
+    <div class="card" id="swapcard"><h3>Mis cambios de batería</h3><div id="swaps"></div></div>
+  </div>
+</div>
+<div id="toast" class="hide"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ago = iso => { if(!iso) return 'sin datos todavía'; const s=(Date.now()-new Date(iso))/1000; if(s<60) return 'recién'; if(s<3600) return 'hace '+Math.round(s/60)+' min'; if(s<86400) return 'hace '+Math.round(s/3600)+' h'; return 'hace '+Math.round(s/86400)+' días'; };
+let map, myPos = null, mk = {}, fitted = false;
+
+async function api(path, opts={}) {
+  const r = await fetch('/api/rider' + path, {headers:{'Content-Type':'application/json'}, credentials:'same-origin', ...opts, body: opts.body ? JSON.stringify(opts.body) : undefined});
+  if (r.status === 401) { show('login'); throw new Error('login'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'No se pudo. Probá de nuevo.');
+  return j;
+}
+function toast(t){ const e=$('#toast'); e.textContent=t; e.classList.remove('hide'); clearTimeout(e._t); e._t=setTimeout(()=>e.classList.add('hide'),3500); }
+function show(w){ $('#login').classList.toggle('hide', w!=='login'); $('#home').classList.toggle('hide', w!=='home'); $('#out').classList.toggle('hide', w!=='home'); }
+
+async function login(){
+  try { await api('/login', {method:'POST', body:{phone:$('#phone').value, pin:$('#pin').value}}); show('home'); load(); }
+  catch(e){ $('#lerr').textContent = e.message; }
+}
+$('#pin').addEventListener('keydown', e => e.key==='Enter' && login());
+async function logout(){ await api('/logout', {method:'POST'}); location.reload(); }
+
+async function load(){
+  const q = myPos ? `?lat=${myPos[0]}&lon=${myPos[1]}` : '';
+  let d; try { d = await api('/me' + q); } catch(e){ return; }
+  show('home');
+  $('#hi').textContent = `Hola, ${d.rider.name}`;
+  const m = d.moto; let alerts = '';
+  $('#nomoto').classList.toggle('hide', !!m); $('#moto').classList.toggle('hide', !m);
+  if (m) {
+    const soc = m.soc != null ? Math.round(m.soc) : null;
+    const c = soc == null ? '#9ca3af' : soc < d.low_soc ? 'var(--red)' : soc < 40 ? 'var(--amb)' : 'var(--acc)';
+    $('#ring').style.setProperty('--p', soc ?? 0); $('#ring').style.setProperty('--c', c);
+    $('#soc').textContent = soc != null ? soc + '%' : '—';
+    $('#range').textContent = (m.autonomia_km ?? '—') + ' km';
+    $('#pills').innerHTML = [
+      m.online ? '<span class="pill ok">Conectada</span>' : '<span class="pill">Sin conexión</span>',
+      m.encendida === 1 ? '<span class="pill ok">Encendida</span>' : m.encendida === 0 ? '<span class="pill">Apagada</span>' : '',
+      m.alarma_armada === 1 ? '<span class="pill">Alarma activada</span>' : '',
+      m.estado_velocidad && m.estado_velocidad !== 'Normal' ? `<span class="pill warn">${esc(m.estado_velocidad)}</span>` : '',
+    ].join('');
+    $('#seen').textContent = `${esc(m.name)} · último dato ${ago(m.last_seen)}` + (m.km_total != null ? ` · ${m.km_total} km totales` : '');
+    if (soc != null && soc < d.low_soc) alerts += `<div class="lowbat">🔋 Te queda poca batería. Andá a cambiarla a la estación más cercana.</div>`;
+    m.avisos.forEach(a => alerts += `<div class="alert">⚠️ ${esc(a)}. Avisale al equipo de Kiuo.</div>`);
+  }
+  $('#alerts').innerHTML = alerts;
+
+  const cm = Object.entries(d.commands || {});
+  $('#cmds').classList.toggle('hide', !m || !cm.length);
+  $('#cmdbtns').innerHTML = cm.map(([k, l]) => `<button class="b" onclick="cmd('${k}','${esc(l)}')">${esc(l)}</button>`).join('');
+
+  $('#cabs').innerHTML = d.cabinets.map(c => {
+    const ok = c.online && c.habilitado && c.listas > 0;
+    const nav = c.lat != null ? `https://www.google.com/maps/dir/?api=1&destination=${c.lat},${c.lon}&travelmode=driving` : null;
+    return `<div class="cab"><div class="q">${c.listas}<small>listas</small></div><div class="n"><b>${esc(c.name)}</b><div class="mut">${c.distancia_km != null ? c.distancia_km + ' km · ' : ''}${!c.online ? 'sin conexión' : !c.habilitado ? 'fuera de servicio' : ok ? 'disponible' : 'sin baterías cargadas'}</div></div>
+      ${nav ? `<a class="go" href="${nav}" target="_blank" rel="noopener">Ir</a>` : ''}</div>`;
+  }).join('') || '<p class="mut">Todavía no hay estaciones cargadas.</p>';
+
+  $('#swapcard').classList.toggle('hide', !d.swaps.length);
+  $('#swaps').innerHTML = d.swaps.map(s => `<div class="sw"><span>${esc(s.at)}</span><span>${s.ok ? '✅ OK' : '❌ No se pudo'}</span></div>`).join('');
+
+  drawMap(d);
+}
+
+function dot(color, txt, sq){ return L.divIcon({className:'', iconSize:[32,32], iconAnchor:[16,16],
+  html:`<div style="width:32px;height:32px;border-radius:${sq?'8px':'50%'};background:${color};color:#fff;font:800 12px system-ui;display:grid;place-items:center;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)">${txt}</div>`}); }
+function place(key, ll, icon, tip){ if (mk[key]) mk[key].setLatLng(ll).setIcon(icon); else mk[key] = L.marker(ll, {icon}).addTo(map).bindTooltip(tip); }
+function drawMap(d){
+  if (!map) { map = L.map('map', {zoomControl:false}).setView([-34.6037,-58.3816], 13);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© OpenStreetMap'}).addTo(map); }
+  const pts = [];
+  if (d.moto && d.moto.lat != null) { pts.push([d.moto.lat, d.moto.lon]); place('moto', [d.moto.lat, d.moto.lon], dot('#0f9d7a', '🛵'), 'Tu moto'); }
+  if (myPos) { place('yo', myPos, dot('#2563eb', '•'), 'Vos'); }
+  d.cabinets.forEach((c, i) => { if (c.lat == null) return; if (i < 3) pts.push([c.lat, c.lon]);
+    place('c'+c.name, [c.lat, c.lon], dot(c.online && c.habilitado && c.listas ? '#111827' : '#9ca3af', c.listas, true), esc(c.name)); });
+  if (!fitted && pts.length) { map.fitBounds(pts, {padding:[30,30], maxZoom:16}); fitted = true; }
+}
+
+async function cmd(action, label){
+  if (!confirm(`¿${label}?`)) return;
+  try { await api('/command', {method:'POST', body:{action}}); toast('✓ Listo: ' + label); } catch(e){ toast('✗ ' + e.message); }
+}
+
+if (navigator.geolocation) navigator.geolocation.watchPosition(p => { const first = !myPos; myPos = [p.coords.latitude, p.coords.longitude]; if (first) load(); }, () => {}, {enableHighAccuracy:true, maximumAge:60000});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(()=>{});
+load(); setInterval(() => { if (!$('#home').classList.contains('hide') && !document.hidden) load(); }, 15000);
+</script>
+</body>
+</html>
