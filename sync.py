@@ -316,6 +316,30 @@ def ml_listar_ids(token, user_id, status):
     return ids
 
 
+def ml_multiget(token, ids):
+    """Reemplazo del multiget deprecado (GET /items?ids=, que ML dejó de
+    permitir: 'ResourceDeprecated'). Trae cada item por separado con
+    GET /items/{id} (que sí sigue habilitado), en paralelo, y devuelve la MISMA
+    forma que el multiget: [{"code":200,"body":{...}}, ...]. Los que fallan
+    quedan con code != 200 y se ignoran arriba, sin romper el análisis."""
+    import concurrent.futures
+
+    def uno(iid):
+        try:
+            body = ml_get(f"/items/{iid}", token, {"include_attributes": "all"})
+            return {"code": 200, "body": body}
+        except requests.HTTPError as e:
+            code = e.response.status_code if e.response is not None else 500
+            return {"code": code, "body": {}}
+        except Exception:
+            return {"code": 500, "body": {}}
+
+    if not ids:
+        return []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+        return list(ex.map(uno, ids))
+
+
 def skus_de_item_ml(item):
     """Junta los SKUs del item y de sus variaciones."""
     skus = set()
@@ -761,9 +785,8 @@ def get_ml():
         sin_sku = []
         for i in range(0, len(ids), 20):
             chunk = ids[i:i + 20]
-            # include_attributes=all: sin esto ML recorta atributos (incluido
-            # el SELLER_SKU de las variaciones) en las consultas multiget
-            details = ml_get("/items", token, {"ids": ",".join(chunk), "include_attributes": "all"})
+            # ML deprecó el multiget (/items?ids=): traemos cada item individual
+            details = ml_multiget(token, chunk)
             for x in details:
                 if x.get("code") != 200:
                     continue
@@ -820,9 +843,8 @@ def ml_detalles():
         out = []
         for i in range(0, len(ids), 20):
             chunk = ids[i:i + 20]
-            # include_attributes=all: sin esto ML recorta atributos (incluido
-            # el SELLER_SKU de las variaciones) en las consultas multiget
-            details = ml_get("/items", token, {"ids": ",".join(chunk), "include_attributes": "all"})
+            # ML deprecó el multiget (/items?ids=): traemos cada item individual
+            details = ml_multiget(token, chunk)
             for x in details:
                 if x.get("code") != 200:
                     continue
