@@ -23,6 +23,9 @@ VEHICLE_COMMANDS = {
     "reiniciar": (8, "Reiniciar sistema"),
     "diagnostico": (9, "Diagnóstico"),
     "ubicar": (10, "Pedir posición GPS ahora"),
+    # 11 no figura en la doc; en la plataforma el botón "Recover" está justo después de
+    # "Forbidation" (4). Suponemos que es el que vuelve a habilitar la moto: A CONFIRMAR.
+    "recuperar": (11, "Recuperar (quitar bloqueo) – a confirmar"),
     "armar_alarma": (12, "Activar alarma"),
     "desarmar_alarma": (13, "Desactivar alarma"),
 }

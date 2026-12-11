@@ -47,7 +47,7 @@ python -m pytest -q tests
 
 ## Comandos
 
-Moto (`/iot/vehicleControl`): buscar (1), encender (2), apagar (3), bloquear (4), limitar velocidad (5), abrir asiento (6), abrir baúl (7), reiniciar (8), diagnóstico (9), pedir posición (10), activar alarma (12), desactivar alarma (13).
+Moto (`/iot/vehicleControl`): buscar (1), encender (2), apagar (3), bloquear (4), limitar velocidad (5), abrir asiento (6), abrir baúl (7), reiniciar (8), diagnóstico (9), pedir posición (10), recuperar / quitar bloqueo (11, no documentado: a confirmar), activar alarma (12), desactivar alarma (13).
 
 Gabinete (`/iot/cabinetControl`): deshabilitar (1) y habilitar (2) el gabinete, abrir puerta (3), deshabilitar (4) y habilitar (5) puerta.
 
@@ -56,7 +56,7 @@ Todo comando queda registrado con quién lo mandó y la respuesta de VMOTO.
 ## Pendiente de confirmar con VMOTO / en la primera prueba
 
 1. Datos del MQTT: host, puerto, usuario, clave y si usa TLS. En la documentación vienen vacíos.
-2. Cómo se desbloquea una moto después de "Bloquear" (código 4).
+2. Cómo se desbloquea una moto después de "Bloquear" (código 4). En la plataforma existe el botón "Recover"; suponemos que es el código 11.
 3. Qué valor de `orderStatus` significa "intercambio exitoso" (asumido: 1).
 4. El formato exacto de los items de `410_alarmList` (la documentación los muestra recortados).
 5. El formato real de los mensajes de la moto (en la captura del proveedor llegan claves distintas a las documentadas).

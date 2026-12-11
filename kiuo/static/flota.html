@@ -232,7 +232,7 @@ async function openDevice(name, silent){
     extra += `<h3>Comandos</h3><div class="row">` + Object.entries(d.vehicle_commands).filter(([k])=>k!=='limitar_velocidad').map(([k,l]) =>
       `<button class="btn ${['apagar','bloquear','reiniciar'].includes(k)?'dan':''}" onclick="vcmd('${k}','${esc(l)}')">${esc(l)}</button>`).join('') +
       `<span class="row"><input id="spd" type="number" placeholder="km/h" style="width:80px"><button class="btn" onclick="vcmd('limitar_velocidad','Limitar velocidad')">Limitar velocidad</button></span></div>
-      <p class="small muted">"Bloquear" deja la moto sin poder andar. La documentación no dice cuál comando la desbloquea: en la primera prueba confirmar si alcanza con "Encender" o con "Limitar velocidad" en 0 (el estado de velocidad se ve arriba).</p>`;
+      <p class="small muted">"Bloquear" deja la moto sin poder andar. Para volver a habilitarla se supone que es "Recuperar" (código 11, no documentado): confirmarlo antes de bloquear una moto con rider.</p>`;
     if ((st.baterias||[]).length) extra += `<h3>Baterías en la moto</h3><table><tr><th>Pos.</th><th>SN</th><th>Carga</th><th>Salud</th><th>Temp.</th><th>Ciclos</th></tr>` +
       st.baterias.map(b => `<tr><td>${esc(b.posicion)}</td><td>${esc(b.sn)}</td><td>${socBar(b.soc)}</td><td>${b.soh??'—'}%</td><td>${b.temp??'—'}°C</td><td>${b.ciclos??'—'}</td></tr>`).join('') + '</table>';
     extra += `<h3>Recorrido últimas 24 h (${d.track.length} puntos)</h3><div id="dmap" style="height:260px;border-radius:10px"></div>`;
