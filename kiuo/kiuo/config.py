@@ -2,8 +2,9 @@ import os
 
 
 def env(name, default=None):
-    v = os.environ.get(name)
-    return v if v not in (None, "") else default
+    v = (os.environ.get(name) or "").strip()
+    # "-" o vacío = sin valor (Render puede pedir completar todas las variables)
+    return v if v not in ("", "-") else default
 
 
 class Config:
