@@ -229,10 +229,12 @@ async function openDevice(name, silent){
   const fields = Object.entries(st).filter(([k,v]) => v!==null && typeof v!=='object').map(([k,v]) => [k, yn.includes(k) ? (v===1||v===true ? 'Sí' : 'No') : v]);
   let extra = '';
   if (dv.kind === 'CAR') {
-    extra += `<h3>Comandos</h3><div class="row">` + Object.entries(d.vehicle_commands).filter(([k])=>k!=='limitar_velocidad').map(([k,l]) =>
-      `<button class="btn ${['apagar','bloquear','reiniciar'].includes(k)?'dan':''}" onclick="vcmd('${k}','${esc(l)}')">${esc(l)}</button>`).join('') +
-      `<span class="row"><input id="spd" type="number" placeholder="km/h" style="width:80px"><button class="btn" onclick="vcmd('limitar_velocidad','Limitar velocidad')">Limitar velocidad</button></span></div>
-      <p class="small muted">"Bloquear" deja la moto sin poder andar. Para volver a habilitarla se supone que es "Recuperar" (código 11, no documentado): confirmarlo antes de bloquear una moto con rider.</p>`;
+    window._VC = d.vehicle_commands;
+    extra += `<h3>Comandos</h3><div class="row">` + d.vehicle_commands.filter(c=>!c.speed).map((c,i) =>
+      `<button class="btn ${c.danger?'dan':''}" onclick="vcmd(${d.vehicle_commands.indexOf(c)})">${esc(c.label)}</button>`).join('') +
+      `<span class="row"><input id="spd" type="number" placeholder="km/h" style="width:80px">` + d.vehicle_commands.filter(c=>c.speed).map(c =>
+      `<button class="btn" onclick="vcmd(${d.vehicle_commands.indexOf(c)})">${esc(c.label)}</button>`).join('') + `</span></div>
+      <p class="small muted">"Bloquear" deja la moto sin poder andar; "Desbloquear" la vuelve a habilitar (son los botones Forbidation y Recover de la plataforma VMOTO).</p>`;
     if ((st.baterias||[]).length) extra += `<h3>Baterías en la moto</h3><table><tr><th>Pos.</th><th>SN</th><th>Carga</th><th>Salud</th><th>Temp.</th><th>Ciclos</th></tr>` +
       st.baterias.map(b => `<tr><td>${esc(b.posicion)}</td><td>${esc(b.sn)}</td><td>${socBar(b.soc)}</td><td>${b.soh??'—'}%</td><td>${b.temp??'—'}°C</td><td>${b.ciclos??'—'}</td></tr>`).join('') + '</table>';
     extra += `<h3>Recorrido últimas 24 h (${d.track.length} puntos)</h3><div id="dmap" style="height:260px;border-radius:10px"></div>`;
@@ -266,9 +268,10 @@ async function openDevice(name, silent){
 }
 function closeDrawer(){ current = null; $('#drawer').classList.add('hide'); }
 async function saveAlias(name){ try { await api('/device/'+encodeURIComponent(name), {method:'POST', body:{alias:$('#alias').value}}); toast('Guardado'); refresh(); } catch(e){ toast(e.message); } }
-async function vcmd(action, label){
-  const body = {action}; if (action==='limitar_velocidad') { body.speed_limit = parseInt($('#spd').value); if (isNaN(body.speed_limit)) return toast('Poné la velocidad en km/h'); }
-  if (!confirm(`¿Mandar "${label}" a la moto ${current}?`)) return;
+async function vcmd(idx){
+  const c = window._VC[idx]; const body = c.action ? {action:c.action} : {button_id:c.button_id};
+  if (c.speed) { body.speed_limit = parseInt($('#spd').value); if (isNaN(body.speed_limit)) return toast('Poné la velocidad en km/h'); }
+  if (!confirm(`¿Mandar "${c.label}" a la moto ${current}?`)) return;
   try { const r = await api('/vehicle/'+encodeURIComponent(current)+'/command', {method:'POST', body}); toast('✓ ' + r.label + ' enviado'); openDevice(current, true); } catch(e){ toast('✗ ' + e.message); openDevice(current, true); }
 }
 async function ccmd(action, door){

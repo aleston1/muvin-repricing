@@ -13,7 +13,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from .db import Alarm, CommandLog, Device, Message, Position, Rider, Session, Swap, utcnow
 from .ingest import ingest
-from .vmoto_api import CABINET_COMMANDS, VEHICLE_COMMANDS, VmotoError
+from .vmoto_api import BLOCKED_TYPES, CABINET_COMMANDS, VEHICLE_COMMANDS, VmotoError
 from .workers import STATUS, sync_api
 
 admin = Blueprint("admin_api", __name__, url_prefix="/api/admin")
@@ -88,26 +88,55 @@ def log_command(db, who, target, action, params, ok, response):
     db.commit()
 
 
-def run_vehicle_command(db, dev, action, who, speed_limit=None):
-    if action not in VEHICLE_COMMANDS:
+def action_label(action):
+    return VEHICLE_COMMANDS[action][2] if action in VEHICLE_COMMANDS else action
+
+
+def run_vehicle_command(db, dev, who, action=None, button_id=None, speed_limit=None):
+    if button_id is None and action not in VEHICLE_COMMANDS:
         return err("Comando desconocido")
     if not api_client().configured:
         return err("Falta configurar el usuario de la API de VMOTO (VMOTO_USER / VMOTO_PASSWORD)")
     if not dev.vmoto_id:
         return err("Todavía no tengo el id de VMOTO de esta moto. Tocá 'Sincronizar con VMOTO' en el panel.")
-    params = {"speed_limit": speed_limit} if action == "limitar_velocidad" else {}
+    name = action or f"boton:{button_id}"
     try:
-        resp = api_client().vehicle_command(dev.vmoto_id, action, speed_limit)
+        resp, button, body = api_client().vehicle_command(dev.vmoto_id, action, button_id, speed_limit)
     except (VmotoError, Exception) as e:
-        log_command(db, who, dev.name, action, params, False, str(e))
+        log_command(db, who, dev.name, name, {"button_id": button_id, "speed_limit": speed_limit}, False, str(e))
         return err(f"VMOTO rechazó el comando: {e}", 502)
-    log_command(db, who, dev.name, action, params, True, resp)
-    # "ubicar" devuelve la posición en el momento: la aplicamos al estado.
+    log_command(db, who, dev.name, name, body, True, resp)
+    # "Pull position" devuelve la posición en el momento: la aplicamos al estado.
     data = resp.get("data") if isinstance(resp, dict) else None
     if isinstance(data, dict) and data.get("gps_latitude"):
         payload = {"GPS_" + k[4:]: v for k, v in data.items() if k.startswith("gps_")}
         ingest(db, f"message/vmoto/telemetry/{dev.name}", json.dumps(payload), cfg().FULL_SOC)
-    return jsonify({"ok": True, "label": VEHICLE_COMMANDS[action][1], "response": resp})
+    label = action_label(action) if action else (button.get("typeNameEn") or button.get("typeName") or name)
+    return jsonify({"ok": True, "label": label, "response": resp})
+
+
+def vehicle_buttons_for_panel():
+    """Acciones de la app + cualquier otro botón que VMOTO tenga y no esté mapeado."""
+    out = [{"action": a, "label": v[2], "speed": v[0] == 5, "danger": a in ("apagar", "bloquear", "reiniciar")}
+           for a, v in VEHICLE_COMMANDS.items()]
+    if api_client().configured:
+        try:
+            buttons = api_client().vehicle_buttons()
+        except Exception:
+            buttons = []
+        known = {(v[0], v[1]) for v in VEHICLE_COMMANDS.values()}
+        known_types = {}
+        for b in buttons:
+            known_types.setdefault(b.get("type"), []).append(b)
+        for b in buttons:
+            if b.get("type") in BLOCKED_TYPES or (b.get("type"), b.get("id")) in known:
+                continue
+            # tipo con un solo botón: ya lo cubre la acción de ese tipo
+            if len(known_types.get(b.get("type"), [])) == 1 and any(v[0] == b.get("type") for v in VEHICLE_COMMANDS.values()):
+                continue
+            out.append({"button_id": b.get("id"), "label": f"{b.get('typeNameEn') or b.get('typeName')} (VMOTO)",
+                        "speed": b.get("type") == 5, "danger": False})
+    return out
 
 
 # ------------------------------------------------------------------ auth
@@ -211,7 +240,7 @@ def device_detail(name):
         "commands": [{"at": iso(c.at), "who": c.who, "action": c.action, "params": c.params, "ok": c.ok,
                       "response": c.response} for c in cmds],
         "swaps": [swap_dict(s) for s in swaps],
-        "vehicle_commands": {k: v[1] for k, v in VEHICLE_COMMANDS.items()},
+        "vehicle_commands": vehicle_buttons_for_panel() if dev.kind == "CAR" else [],
         "cabinet_commands": {k: {"label": v[1], "door": v[2]} for k, v in CABINET_COMMANDS.items()},
     })
 
@@ -240,7 +269,7 @@ def vehicle_command(name):
     if not dev:
         return err("No existe la moto", 404)
     body = request.json or {}
-    return run_vehicle_command(db, dev, body.get("action"), "panel:" + session["admin"], body.get("speed_limit"))
+    return run_vehicle_command(db, dev, "panel:" + session["admin"], body.get("action"), body.get("button_id"), body.get("speed_limit"))
 
 
 @admin.post("/cabinet/<name>/command")
@@ -461,7 +490,7 @@ def rider_logout():
 
 def rider_commands():
     allowed = [a.strip() for a in (current_app.config["RIDER_COMMANDS"] or "").split(",") if a.strip()]
-    return {a: VEHICLE_COMMANDS[a][1] for a in allowed if a in VEHICLE_COMMANDS}
+    return {a: VEHICLE_COMMANDS[a][2] for a in allowed if a in VEHICLE_COMMANDS}
 
 
 @rider.get("/me")
@@ -523,4 +552,4 @@ def rider_command(r):
     dev = db.scalar(select(Device).where(Device.name == r.vehicle))
     if not dev:
         return err("No encuentro tu moto")
-    return run_vehicle_command(db, dev, action, f"rider:{r.id}:{r.name}")
+    return run_vehicle_command(db, dev, f"rider:{r.id}:{r.name}", action)

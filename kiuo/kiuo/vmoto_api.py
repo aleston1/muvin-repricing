@@ -11,24 +11,31 @@ import requests
 
 log = logging.getLogger("kiuo.vmoto")
 
-# Comandos de moto (POST /iot/vehicleControl). code y vehicleCodeId llevan el mismo valor.
+# Comandos de moto (POST /iot/vehicleControl).
+# La plataforma NO manda code == vehicleCodeId como dice la doc: pide la lista de botones a
+# GET /iot/selectButtonVehicleControl/1 (cada botón trae id, type, typeName, typeNameEn) y manda
+# code = type, vehicleCodeId = id, typeName = nombre. Acá: acción -> (type, id esperado, etiqueta).
+# El id esperado se usa si no se puede leer la lista; si la lista existe, manda lo que diga VMOTO.
 VEHICLE_COMMANDS = {
-    "buscar": (1, "Buscar moto (bocina/luces)"),
-    "encender": (2, "Encender"),
-    "apagar": (3, "Apagar"),
-    "bloquear": (4, "Bloquear (no se puede andar)"),
-    "limitar_velocidad": (5, "Limitar velocidad"),
-    "abrir_asiento": (6, "Abrir asiento"),
-    "abrir_baul": (7, "Abrir baúl"),
-    "reiniciar": (8, "Reiniciar sistema"),
-    "diagnostico": (9, "Diagnóstico"),
-    "ubicar": (10, "Pedir posición GPS ahora"),
-    # 11 no figura en la doc; en la plataforma el botón "Recover" está justo después de
-    # "Forbidation" (4). Suponemos que es el que vuelve a habilitar la moto: A CONFIRMAR.
-    "recuperar": (11, "Recuperar (quitar bloqueo) – a confirmar"),
-    "armar_alarma": (12, "Activar alarma"),
-    "desarmar_alarma": (13, "Desactivar alarma"),
+    "buscar": (1, 1, "Buscar moto (bocina/luces)"),
+    "encender": (2, 2, "Encender"),
+    "apagar": (3, 3, "Apagar"),
+    "bloquear": (4, 4, "Bloquear (no se puede andar)"),
+    "desbloquear": (4, 20, "Desbloquear (vuelve a andar)"),
+    "limitar_velocidad": (5, 5, "Limitar velocidad"),
+    "abrir_asiento": (6, 6, "Abrir asiento"),
+    "abrir_baul": (7, 7, "Abrir baúl"),
+    "reiniciar": (8, 8, "Reiniciar sistema"),
+    "diagnostico": (9, 9, "Diagnóstico"),
+    "ubicar": (10, 10, "Pedir posición GPS ahora"),
+    "armar_alarma": (12, 12, "Activar alarma"),
+    "desarmar_alarma": (13, 13, "Desactivar alarma"),
 }
+# Igual que la plataforma: Forbidation (id 4) manda speedLimit 1 y Recover (id 20) speedLimit 0.
+FIXED_SPEED_LIMIT = {4: 1, 20: 0}
+SPEED_LIMIT_TYPE = 5
+BLOCKED_TYPES = {16}   # "Command": comando libre en texto, no se expone.
+
 
 # Comandos de gabinete (POST /iot/cabinetControl)
 CABINET_COMMANDS = {
@@ -96,6 +103,20 @@ class VmotoClient:
             return data
         raise VmotoError("No autorizado")
 
+    def get(self, path):
+        for attempt in (0, 1):
+            r = requests.get(f"{self.base}{path}", timeout=self.timeout,
+                             headers={"Authorization": self.token(force=attempt == 1)})
+            if r.status_code in (401, 403) and attempt == 0:
+                continue
+            data = self._json(r)
+            if data.get("code") in (401, 403) and attempt == 0:
+                continue
+            if not data.get("isSuccess", False) or data.get("code") not in (200, None):
+                raise VmotoError(data.get("message") or f"HTTP {r.status_code}")
+            return data
+        raise VmotoError("No autorizado")
+
     def _all_pages(self, path, extra=None, page_size=100, max_pages=50):
         out = []
         for page in range(1, max_pages + 1):
@@ -124,12 +145,50 @@ class VmotoClient:
         return out
 
     # --- comandos
-    def vehicle_command(self, vehicle_id, action, speed_limit=None):
-        code, _ = VEHICLE_COMMANDS[action]
-        body = {"vehicleId": vehicle_id, "code": code, "vehicleCodeId": str(code)}
-        if action == "limitar_velocidad":
-            body["speedLimit"] = int(speed_limit or 0)
-        return self.post("/vmoto-admin-api/iot/vehicleControl", body)
+    def vehicle_buttons(self, force=False):
+        """Botones de control remoto tal como los define VMOTO (se cachean 1 hora)."""
+        now = datetime.utcnow()
+        if force or not getattr(self, "_buttons", None) or now >= self._buttons_at + timedelta(hours=1):
+            data = self.get("/vmoto-admin-api/iot/selectButtonVehicleControl/1").get("data") or []
+            self._buttons = [b for b in data if isinstance(b, dict) and b.get("id") is not None]
+            self._buttons_at = now
+        return self._buttons
+
+    def resolve_button(self, action=None, button_id=None):
+        try:
+            buttons = self.vehicle_buttons()
+        except Exception as e:  # sin lista: usamos los valores conocidos
+            log.warning("No pude leer los botones de VMOTO: %s", e)
+            buttons = []
+        if button_id is not None:
+            b = next((b for b in buttons if str(b.get("id")) == str(button_id)), None)
+            if not b:
+                raise VmotoError("Ese botón no existe en VMOTO")
+        else:
+            if action not in VEHICLE_COMMANDS:
+                raise VmotoError("Comando desconocido")
+            type_, hint, _ = VEHICLE_COMMANDS[action]
+            b = next((b for b in buttons if b.get("id") == hint and b.get("type") == type_), None)
+            if not b:
+                same = [b for b in buttons if b.get("type") == type_]
+                b = same[0] if len(same) == 1 else {"id": hint, "type": type_}
+        if b.get("type") in BLOCKED_TYPES:
+            raise VmotoError("Comando no permitido")
+        return b
+
+    def vehicle_command(self, vehicle_id, action=None, button_id=None, speed_limit=None):
+        b = self.resolve_button(action, button_id)
+        body = {"vehicleId": vehicle_id, "code": b["type"], "vehicleCodeId": b["id"]}
+        name = b.get("typeNameEn") or b.get("typeName")
+        if name:
+            body["typeName"] = name
+        if b["id"] in FIXED_SPEED_LIMIT:
+            body["speedLimit"] = FIXED_SPEED_LIMIT[b["id"]]
+        elif b["type"] == SPEED_LIMIT_TYPE:
+            if speed_limit in (None, ""):
+                raise VmotoError("Falta la velocidad máxima (km/h)")
+            body["speedLimit"] = int(speed_limit)
+        return self.post("/vmoto-admin-api/iot/vehicleControl", body), b, body
 
     def cabinet_command(self, cabinet_id, action, door=None):
         code, _, needs_door = CABINET_COMMANDS[action]
